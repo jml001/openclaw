@@ -1407,6 +1407,15 @@ function buildRestartLifecycleReplyText(): string {
   return "⚠️ Gateway is restarting. Please wait a few seconds and try again.";
 }
 
+function buildRestartLifecycleReplyPayload(isHeartbeat: boolean): ReplyPayload {
+  if (isHeartbeat) {
+    return { text: SILENT_REPLY_TOKEN };
+  }
+  return markAgentRunFailureReplyPayload({
+    text: buildRestartLifecycleReplyText(),
+  });
+}
+
 function resolveRestartLifecycleError(
   err: unknown,
 ): GatewayDrainingError | CommandLaneClearedError | undefined {
@@ -2387,7 +2396,9 @@ export async function runAgentTurnWithFallback(params: {
                       params.sessionCtx.OriginatingTo ??
                       params.sessionCtx.To,
                     currentThreadTs:
-                      cliCurrentThreadId != null ? String(cliCurrentThreadId) : undefined,
+                      cliCurrentThreadId !== undefined && cliCurrentThreadId !== null
+                        ? String(cliCurrentThreadId)
+                        : undefined,
                     currentMessageId: cliCurrentMessageId,
                     currentInboundAudio: hasInboundAudio(params.sessionCtx),
                     agentAccountId: params.followupRun.run.agentAccountId,
@@ -3085,9 +3096,7 @@ export async function runAgentTurnWithFallback(params: {
         takePendingLifecycleTerminal()?.emit("end", err);
         return {
           kind: "final",
-          payload: markAgentRunFailureReplyPayload({
-            text: buildRestartLifecycleReplyText(),
-          }),
+          payload: buildRestartLifecycleReplyPayload(params.isHeartbeat),
         };
       }
 
@@ -3107,9 +3116,7 @@ export async function runAgentTurnWithFallback(params: {
         params.replyOperation?.fail("gateway_draining", restartLifecycleError);
         return {
           kind: "final",
-          payload: markAgentRunFailureReplyPayload({
-            text: buildRestartLifecycleReplyText(),
-          }),
+          payload: buildRestartLifecycleReplyPayload(params.isHeartbeat),
         };
       }
 
@@ -3118,9 +3125,7 @@ export async function runAgentTurnWithFallback(params: {
         params.replyOperation?.fail("command_lane_cleared", restartLifecycleError);
         return {
           kind: "final",
-          payload: markAgentRunFailureReplyPayload({
-            text: buildRestartLifecycleReplyText(),
-          }),
+          payload: buildRestartLifecycleReplyPayload(params.isHeartbeat),
         };
       }
 

@@ -31,6 +31,7 @@ import {
   isAcpSessionKey,
   isCronSessionKey,
   isSubagentSessionKey,
+  parseAgentSessionKey,
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
@@ -60,12 +61,21 @@ function shouldSkipMainRecovery(entry: SessionEntry, sessionKey: string): boolea
   if (typeof entry.spawnDepth === "number" && entry.spawnDepth > 0) {
     return true;
   }
-  if (entry.subagentRole != null) {
+  if (entry.subagentRole !== undefined && entry.subagentRole !== null) {
     return true;
   }
   return (
-    isSubagentSessionKey(sessionKey) || isCronSessionKey(sessionKey) || isAcpSessionKey(sessionKey)
+    isSubagentSessionKey(sessionKey) ||
+    isCronSessionKey(sessionKey) ||
+    isAcpSessionKey(sessionKey) ||
+    isHeartbeatSessionKey(sessionKey)
   );
+}
+
+function isHeartbeatSessionKey(sessionKey: string): boolean {
+  const parsed = parseAgentSessionKey(sessionKey);
+  const rest = (parsed?.rest ?? sessionKey).trim().toLowerCase();
+  return rest === "heartbeat" || rest.endsWith(":heartbeat") || rest.includes(":heartbeat:");
 }
 
 function normalizeStringSet(values: Iterable<string> | undefined): Set<string> {
@@ -486,7 +496,7 @@ async function sendUnresumableSessionNotice(params: {
     message: UNRESUMABLE_SESSION_NOTICE,
     bestEffort: true,
   };
-  if (deliveryContext?.threadId != null) {
+  if (deliveryContext?.threadId !== undefined && deliveryContext.threadId !== null) {
     messageParams.threadId = deliveryContext.threadId;
   }
   const actionParams: Record<string, unknown> = {
@@ -585,7 +595,7 @@ async function resumeMainSession(params: {
       if (deliveryContext.accountId) {
         agentParams.accountId = deliveryContext.accountId;
       }
-      if (deliveryContext.threadId != null) {
+      if (deliveryContext.threadId !== undefined && deliveryContext.threadId !== null) {
         agentParams.threadId = String(deliveryContext.threadId);
       }
     }

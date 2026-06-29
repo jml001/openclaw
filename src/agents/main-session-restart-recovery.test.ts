@@ -159,6 +159,41 @@ describe("main-session-restart-recovery", () => {
     ]);
   });
 
+  it("skips heartbeat sessions when marking restart-aborted runs", async () => {
+    const sessionsDir = await makeSessionsDir();
+    await writeStore(sessionsDir, {
+      "agent:main:main": {
+        sessionId: "main-session",
+        updatedAt: Date.now() - 10_000,
+        status: "running",
+      },
+      "agent:main:heartbeat:heartbeat": {
+        sessionId: "heartbeat-session",
+        updatedAt: Date.now() - 10_000,
+        status: "running",
+      },
+    });
+
+    registerAgentRunContext("main-run", {
+      sessionKey: "agent:main:main",
+      sessionId: "main-session",
+    });
+    registerAgentRunContext("heartbeat-run", {
+      sessionKey: "agent:main:heartbeat:heartbeat",
+      sessionId: "heartbeat-session",
+    });
+
+    const result = await markRestartAbortedMainSessions({
+      stateDir: tmpDir,
+      sessionKeys: ["agent:main:main", "agent:main:heartbeat:heartbeat"],
+    });
+
+    const store = loadSessionStore(path.join(sessionsDir, "sessions.json"));
+    expect(result).toEqual({ marked: 1, skipped: 1 });
+    expect(store["agent:main:main"]?.abortedLastRun).toBe(true);
+    expect(store["agent:main:heartbeat:heartbeat"]?.abortedLastRun).toBeUndefined();
+  });
+
   it("marks active sessions in a configured custom session store", async () => {
     const storePath = path.join(tmpDir, "custom", "sessions.json");
     await fs.mkdir(path.dirname(storePath), { recursive: true });
@@ -1027,6 +1062,32 @@ describe("main-session-restart-recovery", () => {
     const result = await recoverRestartAbortedMainSessions({ stateDir: tmpDir });
 
     expect(result).toEqual({ recovered: 0, failed: 0, skipped: 0 });
+    expect(callGateway).not.toHaveBeenCalled();
+  });
+
+  it("does not recover restart-aborted heartbeat sessions", async () => {
+    const sessionsDir = await makeSessionsDir();
+    await writeStore(sessionsDir, {
+      "agent:main:telegram:group:123:topic:1:heartbeat": {
+        sessionId: "heartbeat-session",
+        updatedAt: Date.now() - 10_000,
+        status: "running",
+        abortedLastRun: true,
+        restartRecoveryDeliveryContext: {
+          channel: "telegram",
+          to: "-100123",
+          threadId: 1,
+        },
+      },
+    });
+    await writeTranscript(sessionsDir, "heartbeat-session", [
+      { role: "user", content: "[OpenClaw heartbeat poll]" },
+      { role: "toolResult", content: "done" },
+    ]);
+
+    const result = await recoverRestartAbortedMainSessions({ stateDir: tmpDir });
+
+    expect(result).toEqual({ recovered: 0, failed: 0, skipped: 1 });
     expect(callGateway).not.toHaveBeenCalled();
   });
 

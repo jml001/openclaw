@@ -5941,6 +5941,31 @@ describe("runAgentTurnWithFallback", () => {
     ).toBe(true);
   });
 
+  it("keeps restart-aborted heartbeat turns silent", async () => {
+    const { replyOperation, failMock } = createMockReplyOperation();
+    Object.defineProperty(replyOperation, "result", {
+      value: { kind: "aborted", code: "aborted_for_restart" } as const,
+      configurable: true,
+    });
+    state.runEmbeddedAgentMock.mockRejectedValueOnce(
+      Object.assign(new Error("aborted"), { name: "AbortError" }),
+    );
+
+    const runAgentTurnWithFallback = await getRunAgentTurnWithFallback();
+    const result = await runAgentTurnWithFallback({
+      ...createMinimalRunAgentTurnParams({ replyOperation }),
+      isHeartbeat: true,
+    });
+
+    expect(result).toEqual({
+      kind: "final",
+      payload: {
+        text: SILENT_REPLY_TOKEN,
+      },
+    });
+    expect(failMock).not.toHaveBeenCalled();
+  });
+
   it("preserves restart ownership when an aborted embedded runner resolves normally", async () => {
     const agentEvents = await import("../../infra/agent-events.js");
     const emitAgentEvent = vi.mocked(agentEvents.emitAgentEvent);
